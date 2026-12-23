@@ -31,6 +31,8 @@ Over-cap, non-allowlisted and wrong-key transfers are refused at simulation (`Er
 
 ## How to run
 
+**One command:** `make demo` (builds, installs dependencies and runs the demo; needs Rust and Node 22.12+; `make test` runs the unit tests only). The step-by-step version is below.
+
 Requirements: Rust (stable) with the `wasm32v1-none` target, Node 22.12+. Soroban SDK 30 refuses to build outside the Stellar CLI unless told which CLI version built it, so the commands below set `STELLAR_CLI_VERSION`. With Stellar CLI 30 installed you can use `stellar contract build` instead.
 
 ```sh
