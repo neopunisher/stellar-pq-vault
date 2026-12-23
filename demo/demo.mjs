@@ -41,7 +41,7 @@ const build = async (payer, op) =>
 
 // Simulate a call whose source auth is a contract account, sign its auth entry
 // with ML-DSA, and submit.
-async function invokeAsPqAccount({ payer, op, accountId, secretKey }) {
+async function invokeAsPqAccount({ payer, op, accountId, secretKey, role = 'Spend' }) {
   const tx = await build(payer, op);
   const sim = await server.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error('simulation: ' + sim.error);
@@ -50,7 +50,10 @@ async function invokeAsPqAccount({ payer, op, accountId, secretKey }) {
   for (const entry of sim.result.auth) {
     signed.push(await authorizeEntry(entry, async (_preimage, payload) => ({
       // FIPS 204 pure ML-DSA-44, empty context: what ml_dsa_44_verify expects.
-      signatureScVal: xdr.ScVal.scvBytes(Buffer.from(ml_dsa44.sign(payload, secretKey))),
+      signatureScVal: xdr.ScVal.scvVec([
+        xdr.ScVal.scvSymbol(role), // which key signed: Spend or Admin
+        xdr.ScVal.scvBytes(Buffer.from(ml_dsa44.sign(payload, secretKey))),
+      ]),
     }), latest + 100, PASSPHRASE));
   }
   const body = tx.operations[0];
@@ -67,7 +70,9 @@ async function main() {
   log('fee payer         ', payer.publicKey());
   await server.requestAirdrop(payer.publicKey());
   const { publicKey: pk, secretKey: sk } = ml_dsa44.keygen();
-  log('ML-DSA-44 pubkey  ', hex(pk).slice(0, 32) + '… (' + pk.length + ' bytes)');
+  log('spending pubkey   ', hex(pk).slice(0, 32) + '… (' + pk.length + ' bytes)');
+  const { publicKey: apk, secretKey: ask } = ml_dsa44.keygen(); // admin key (keep it offline)
+  log('admin pubkey      ', hex(apk).slice(0, 32) + '… (' + apk.length + ' bytes)');
   const friend = Keypair.random(); // recipient on the allowlist
   await server.requestAirdrop(friend.publicKey());
   const stranger = Keypair.random();
@@ -81,6 +86,7 @@ async function main() {
   const salt = Buffer.from(hash(Buffer.from(String(Date.now()))));
   const ctorArgs = [
     xdr.ScVal.scvBytes(Buffer.from(pk)),
+    xdr.ScVal.scvBytes(Buffer.from(apk)),
     nativeToScVal(CAP, { type: 'i128' }),
     xdr.ScVal.scvVec([new Address(friend.publicKey()).toScVal()]),
     xdr.ScVal.scvBool(false),
@@ -122,5 +128,21 @@ async function main() {
     await invokeAsPqAccount({ payer, accountId, secretKey: other.secretKey, op: sacCall(accountId, friend.publicKey(), 1_0000000n) });
     log('UNEXPECTED: wrong key succeeded'); process.exitCode = 1;
   } catch (e) { log('rejected (wrong key)   ', String(e.message).slice(0, 120)); }
+
+  // 7. The spending key cannot rewrite its own policy; the admin key can.
+  const setPolicy = (cap) => Operation.invokeContractFunction({
+    contract: accountId, function: 'set_policy',
+    args: [nativeToScVal(cap, { type: 'i128' }), xdr.ScVal.scvVec([new Address(friend.publicKey()).toScVal()]), xdr.ScVal.scvBool(false)],
+  });
+  try {
+    await invokeAsPqAccount({ payer, accountId, secretKey: sk, op: setPolicy(1000_0000000n) });
+    log('UNEXPECTED: spending key changed the policy'); process.exitCode = 1;
+  } catch (e) { log('rejected (spending key set_policy)', String(e.message).slice(0, 120)); }
+  const adm = await invokeAsPqAccount({ payer, accountId, secretKey: ask, role: 'Admin', op: setPolicy(5_0000000n) });
+  log('admin set_policy  ', adm.hash, '(cap lowered to 5 XLM)');
+  try {
+    await invokeAsPqAccount({ payer, accountId, secretKey: sk, op: sacCall(accountId, friend.publicKey(), 10_0000000n) });
+    log('UNEXPECTED: transfer above the new cap succeeded'); process.exitCode = 1;
+  } catch (e) { log('rejected (new cap)      ', String(e.message).slice(0, 120)); }
 }
 main().catch((e) => { console.error(e); process.exit(1); });

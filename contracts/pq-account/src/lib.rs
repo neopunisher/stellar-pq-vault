@@ -1,8 +1,10 @@
 #![no_std]
 //! pq-account: a Soroban smart account whose only signer is an ML-DSA-44
 //! (FIPS 204) key, verified on-chain with the Protocol 30 host function, plus a
-//! read-only spending policy (per-transfer cap and recipient allowlist) that
-//! is checked inside `__check_auth`.
+//! spending policy (per-transfer cap and recipient allowlist) checked inside
+//! `__check_auth`. Two ML-DSA keys with separate roles: a spending key that is
+//! bound by the policy, and an admin key that alone can change the policy or
+//! rotate keys (and is not bound by it).
 
 use soroban_sdk::{
     auth::{Context, ContractContext, CustomAccountInterface},
@@ -28,9 +30,18 @@ pub enum Error {
 #[derive(Clone)]
 enum Key {
     PubKey,
+    AdminKey,
     Cap,
     Allowed,
     Open,
+}
+
+/// Signature wrapper that says which key signed.
+#[contracttype]
+#[derive(Clone)]
+pub enum Sig {
+    Spend(BytesN<2420>),
+    Admin(BytesN<2420>),
 }
 
 #[contract]
@@ -45,19 +56,21 @@ impl PqAccount {
     pub fn __constructor(
         env: Env,
         pubkey: BytesN<1312>,
+        admin_pubkey: BytesN<1312>,
         cap: i128,
         allowed: Vec<Address>,
         open: bool,
     ) {
         let s = env.storage().instance();
         s.set(&Key::PubKey, &pubkey);
+        s.set(&Key::AdminKey, &admin_pubkey);
         s.set(&Key::Cap, &cap);
         s.set(&Key::Allowed, &allowed);
         s.set(&Key::Open, &open);
     }
 
-    /// Replace the policy. Needs a valid ML-DSA signature from the owner key
-    /// (it goes through `__check_auth` like every other call).
+    /// Replace the policy. Only the admin key can authorize this: the spending
+    /// key is refused for any call on the account itself.
     pub fn set_policy(env: Env, cap: i128, allowed: Vec<Address>, open: bool) {
         env.current_contract_address().require_auth();
         let s = env.storage().instance();
@@ -66,10 +79,20 @@ impl PqAccount {
         s.set(&Key::Open, &open);
     }
 
-    /// Rotate to a new ML-DSA key (e.g. after migrating parameter sets).
+    /// Rotate the spending key. Admin-only.
     pub fn rotate_key(env: Env, new_pubkey: BytesN<1312>) {
         env.current_contract_address().require_auth();
         env.storage().instance().set(&Key::PubKey, &new_pubkey);
+    }
+
+    /// Rotate the admin key. Admin-only.
+    pub fn rotate_admin(env: Env, new_admin_pubkey: BytesN<1312>) {
+        env.current_contract_address().require_auth();
+        env.storage().instance().set(&Key::AdminKey, &new_admin_pubkey);
+    }
+
+    pub fn admin_pubkey(env: Env) -> BytesN<1312> {
+        env.storage().instance().get(&Key::AdminKey).unwrap()
     }
 
     pub fn pubkey(env: Env) -> BytesN<1312> {
@@ -88,21 +111,27 @@ impl PqAccount {
 
 #[contractimpl]
 impl CustomAccountInterface for PqAccount {
-    type Signature = BytesN<2420>;
+    type Signature = Sig;
     type Error = Error;
 
     fn __check_auth(
         env: Env,
         signature_payload: Hash<32>,
-        signature: BytesN<2420>,
+        signature: Sig,
         auth_contexts: Vec<Context>,
     ) -> Result<(), Error> {
         let s = env.storage().instance();
-        let pk: BytesN<1312> = s.get(&Key::PubKey).unwrap();
         let msg = Bytes::from_array(&env, &signature_payload.to_array());
+        let (pk, sig, is_admin): (BytesN<1312>, BytesN<2420>, bool) = match signature {
+            Sig::Spend(sig) => (s.get(&Key::PubKey).unwrap(), sig, false),
+            Sig::Admin(sig) => (s.get(&Key::AdminKey).unwrap(), sig, true),
+        };
         // Panics (fails the auth) if the signature is invalid.
         env.crypto()
-            .ml_dsa_44_verify(&pk, &msg, &signature, &Bytes::new(&env));
+            .ml_dsa_44_verify(&pk, &msg, &sig, &Bytes::new(&env));
+        if is_admin {
+            return Ok(()); // admin key is not bound by the spending policy
+        }
 
         let cap: i128 = s.get(&Key::Cap).unwrap();
         let allowed: Vec<Address> = s.get(&Key::Allowed).unwrap();
@@ -113,7 +142,7 @@ impl CustomAccountInterface for PqAccount {
             match ctx {
                 Context::Contract(ContractContext { contract, fn_name, args }) => {
                     if contract == me {
-                        continue; // owner-signed admin calls on this account
+                        return Err(Error::NotAllowedCall); // admin-only
                     }
                     if fn_name == symbol_short!("transfer") {
                         if args.len() != 3 {
