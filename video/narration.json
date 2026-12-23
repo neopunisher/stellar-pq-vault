@@ -1,0 +1,26 @@
+[
+ {
+  "frame": "01-title.png",
+  "text": "This is pq-vault, my entry for Stellar Hacks: Full Orbit. It's a smart account on Stellar that only accepts post-quantum signatures."
+ },
+ {
+  "frame": "02-what.png",
+  "text": "Stellar's Protocol 30 added a host function that verifies ML-DSA signatures, the lattice-based scheme from NIST's FIPS 204. The account stores one ML-DSA public key and checks every authorization against it. On top of that it enforces a spending policy: a cap on each transfer, and a list of allowed recipients."
+ },
+ {
+  "frame": "03-tests.png",
+  "text": "Here are the seven unit tests. They sign with an independent Rust implementation, and cover a valid signature, a tampered one, the wrong key, and each policy limit."
+ },
+ {
+  "frame": "04-testnet-run.png",
+  "text": "And here is the real run on testnet. I deploy the account, fund it, and send ten lumens authorized only by an ML-DSA signature. Then an over-cap transfer, a transfer to a stranger, and a signature from the wrong key are all refused."
+ },
+ {
+  "frame": "05-limits.png",
+  "text": "A few honest limits. The policy is per transfer, not a daily budget. The fee payer is still an ordinary account, so only the smart account's authorization is post-quantum. It's unaudited, and testnet only."
+ },
+ {
+  "frame": "06-end.png",
+  "text": "The code, the tests and the contract I deployed are all in the repo. Thanks for watching."
+ }
+]
