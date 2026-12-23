@@ -5,19 +5,19 @@
  },
  {
   "frame": "02-what.png",
-  "text": "Stellar's Protocol 30 added a host function that verifies ML-DSA signatures, the lattice-based scheme from NIST's FIPS 204. The account stores one ML-DSA public key and checks every authorization against it. On top of that it enforces a spending policy: a cap on each transfer, and a list of allowed recipients."
+  "text": "Stellar's Protocol 30 added a host function that verifies ML-DSA signatures, the lattice-based scheme from NIST's FIPS 204. The account stores two ML-DSA public keys. The spending key is held to a policy: a cap on each transfer, and a list of allowed recipients. A separate admin key is the only one that can change that policy or rotate keys."
  },
  {
   "frame": "03-tests.png",
-  "text": "Here are the twelve unit tests. They sign with an independent Rust implementation, and cover a valid signature, a tampered one, the wrong key, each policy limit, and rotating the key."
+  "text": "Here are the sixteen unit tests. They sign with an independent Rust implementation, and cover a valid signature, a tampered one, the wrong key, each policy limit, and keeping the spending key away from admin calls."
  },
  {
   "frame": "04-testnet-run.png",
-  "text": "And here is the real run on testnet. I deploy the account, fund it, and send ten lumens authorized only by an ML-DSA signature. Then an over-cap transfer, a transfer to a stranger, and a signature from the wrong key are all refused."
+  "text": "And here is the real run on testnet. I deploy the account, fund it, and send ten lumens authorized only by an ML-DSA signature. Then an over-cap transfer, a transfer to a stranger, a wrong key, and the spending key trying to change the policy are all refused. The admin key lowers the cap, and the same ten lumen transfer is refused."
  },
  {
   "frame": "05-limits.png",
-  "text": "A few honest limits. The policy is per transfer, not a daily budget. The owner key can also change the policy, so it's a guardrail for an agent, not protection from a stolen key. The fee payer is still an ordinary account. It's unaudited, and testnet only."
+  "text": "A few honest limits. The policy is per transfer, not a daily budget. The admin key is not bound by the policy, so whoever holds it can move everything, and it has to be kept offline. The fee payer is still an ordinary account. It's unaudited, and testnet only."
  },
  {
   "frame": "06-end.png",
