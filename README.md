@@ -66,7 +66,7 @@ No secrets or environment variables are required. Optional: `RPC_URL` (default `
 - The cap is a raw number applied to any token's `transfer`, not scaled per token (a cap sized for 7-decimal XLM is much looser for a 2-decimal token).
 - `rotate_key`, `rotate_admin` and the constructor accept any 1312 bytes, so a typo in a new key would lock the account. There is no TTL extension, so a long-idle account may need its entries restored.
 - `open = true` also allows calls such as `approve`, which sidestep the cap.
-- The testnet demo shows three rejections that all report the same generic auth error; the unit tests show which rule fires.
+- The testnet demo shows five rejections that all report the same generic auth error; the unit tests show which rule fires.
 - ML-DSA signatures are large (about 2.4 KB), so these transactions cost more than Ed25519 ones.
 - The **transaction fee payer is still an Ed25519 account**. Only the smart account's authorization is post-quantum.
 - The demo keeps the ML-DSA secret key in memory. No key storage or wallet integration is included.
