@@ -10,23 +10,23 @@ Treasuries, DAOs and agent operators who hold value for years and do not want th
 
 ## What works (verified on testnet)
 
-- `contracts/pq-account`: the account contract (about 18 KB wasm). Implements `CustomAccountInterface`; `Signature` is `Sig::Spend(BytesN<2420>)` or `Sig::Admin(BytesN<2420>)`, naming which key signed.
+- `contracts/pq-account`: the account contract (about 20 KB wasm). Implements `CustomAccountInterface`; `Signature` is `Sig::Spend(BytesN<2420>)` or `Sig::Admin(BytesN<2420>)`, naming which key signed.
 - ML-DSA-44 verification of the Soroban auth payload, empty context, pure FIPS 204 mode.
-- Policy: `cap` (max single `transfer` amount), `allowed` recipients (empty means any), `open` flag (when false, any call other than `transfer` on another contract is refused).
+- Policy: `cap` (max single `transfer` amount), `allowed` recipients (empty means any), `open` flag (when false, any call other than `transfer` is refused).
 - Admin-only calls on the account itself: `set_policy`, `rotate_key` (spending key), `rotate_admin`. The spending key is refused for any call on the account; the admin key is not bound by the spending policy.
-- 16 unit tests (signature checks, cap boundary, allowlist, `open` flag, role separation, rotation of both keys) that sign with the independent `fips204` Rust crate.
+- 19 unit tests (signature checks, cap boundary, allowlist, `open` flag, role separation, rotation of both keys) that sign with the independent `fips204` Rust crate.
 - `demo/demo.mjs`: deploys the contract, funds it, makes a real XLM transfer authorized only by an ML-DSA signature (signed with `@noble/post-quantum`, an independent implementation), then shows rejections, including the spending key failing to change the policy and the admin key lowering the cap on-chain.
 
 ### Testnet proof (run of 2026-12-23)
 
 | Item | Value |
 | --- | --- |
-| pq-account contract | `CADZLNQSRWIQZXT6SKOEJ4O6FLEGLPH5HUPPA4GY2ZN23JEFZFRZ24MT` |
-| Deploy tx | `185a10c627bd17fd6d3246353d9c282573585bf8b6b149964eedb145b4eda81b` |
-| Wasm upload tx | `f1d877eb2465b9d850e6a4caa41e61bd3c509da8875c35633e6527dbe29f5162` |
-| Funding tx (200 XLM in) | `b04fddf1ae91a613c11c9d99dbbf34fa0abca4abf8ae88782816f6b4d31fa445` |
-| PQ-signed transfer, 10 XLM to allowlisted recipient | `8b7a13aa7dadc8d1e89d4e50128539b7ce6c2c098b517d08e3528b607860636f` |
-| Admin-signed `set_policy` (cap lowered to 5 XLM) | `8f61e1428f1e3c789e2ba20adebf98f97658c6c2a98b1389b751f7f2d71851cb` |
+| pq-account contract | `CCX7IY47B4OIPO2W2XY57DRMAM3LEQNTH227JOCIEORSLMTHSEFXIR6U` |
+| Deploy tx | `bd1b64c9a6583678a47debb73e97bab73ab1d7e4c551bf4ce67aa3b7d9b832e8` |
+| Wasm upload tx | `504058226b89d37f6e7be19262911c3f91bc4a73bb012e23dc7005215ba67683` |
+| Funding tx (200 XLM in) | `b8591f201bb27a6f78b55527da7785297476c78f293444b8249c1ee626c8370b` |
+| PQ-signed transfer, 10 XLM to allowlisted recipient | `2f5435b73dda5792b0e0f30fc9b394081eddb171dcad259bb2f25e69768f7308` |
+| Admin-signed `set_policy` (cap lowered to 5 XLM) | `db512fb83910582e8f05668ad4d5bf4de41870e819f64c716b4bc392918707aa` |
 
 Over-cap, non-allowlisted, wrong-key and spending-key `set_policy` calls, and a 10 XLM transfer after the cap was lowered, are refused at simulation (`Error(Auth, InvalidAction)`).
 
@@ -64,7 +64,7 @@ No secrets or environment variables are required. Optional: `RPC_URL` (default `
 - The policy is **stateless**: a per-transfer cap, not a daily budget, and any number of capped transfers can be signed back to back. A rolling budget would need state updated on each spend; not built.
 - **The admin key is all-powerful.** It is not bound by the policy, so whoever holds it can move everything. There is no timelock or multisig on it; not built.
 - The cap is a raw number applied to any token's `transfer`, not scaled per token (a cap sized for 7-decimal XLM is much looser for a 2-decimal token).
-- `rotate_key`, `rotate_admin` and the constructor accept any 1312 bytes, so a typo in a new key would lock the account. There is no TTL extension, so a long-idle account may need its entries restored.
+- The two keys must differ (enforced). `rotate_key`, `rotate_admin` and the constructor accept any other 1312 bytes, so a typo in a new key would lock the account. There is no TTL extension, so a long-idle account may need its entries restored.
 - `open = true` also allows calls such as `approve`, which sidestep the cap.
 - The testnet demo shows five rejections that all report the same generic auth error; the unit tests show which rule fires.
 - ML-DSA signatures are large (about 2.4 KB), so these transactions cost more than Ed25519 ones.

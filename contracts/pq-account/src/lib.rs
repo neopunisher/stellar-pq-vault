@@ -61,6 +61,8 @@ impl PqAccount {
         allowed: Vec<Address>,
         open: bool,
     ) {
+        // The role wrapper in the signature is not itself signed, so the two keys must differ.
+        assert!(pubkey != admin_pubkey, "keys must differ");
         let s = env.storage().instance();
         s.set(&Key::PubKey, &pubkey);
         s.set(&Key::AdminKey, &admin_pubkey);
@@ -82,13 +84,19 @@ impl PqAccount {
     /// Rotate the spending key. Admin-only.
     pub fn rotate_key(env: Env, new_pubkey: BytesN<1312>) {
         env.current_contract_address().require_auth();
+        let admin: BytesN<1312> = env.storage().instance().get(&Key::AdminKey).unwrap();
+        assert!(new_pubkey != admin, "keys must differ");
         env.storage().instance().set(&Key::PubKey, &new_pubkey);
     }
 
     /// Rotate the admin key. Admin-only.
     pub fn rotate_admin(env: Env, new_admin_pubkey: BytesN<1312>) {
         env.current_contract_address().require_auth();
-        env.storage().instance().set(&Key::AdminKey, &new_admin_pubkey);
+        let spend: BytesN<1312> = env.storage().instance().get(&Key::PubKey).unwrap();
+        assert!(new_admin_pubkey != spend, "keys must differ");
+        env.storage()
+            .instance()
+            .set(&Key::AdminKey, &new_admin_pubkey);
     }
 
     pub fn admin_pubkey(env: Env) -> BytesN<1312> {
@@ -140,7 +148,11 @@ impl CustomAccountInterface for PqAccount {
 
         for ctx in auth_contexts.iter() {
             match ctx {
-                Context::Contract(ContractContext { contract, fn_name, args }) => {
+                Context::Contract(ContractContext {
+                    contract,
+                    fn_name,
+                    args,
+                }) => {
                     if contract == me {
                         return Err(Error::NotAllowedCall); // admin-only
                     }
@@ -152,6 +164,9 @@ impl CustomAccountInterface for PqAccount {
                             .map_err(|_| Error::BadTransferArgs)?;
                         let amount = i128::try_from_val(&env, &args.get(2).unwrap())
                             .map_err(|_| Error::BadTransferArgs)?;
+                        if amount < 0 {
+                            return Err(Error::BadTransferArgs);
+                        }
                         if amount > cap {
                             return Err(Error::OverCap);
                         }

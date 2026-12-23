@@ -9,7 +9,7 @@
  },
  {
   "frame": "03-tests.png",
-  "text": "Here are the sixteen unit tests. They sign with an independent Rust implementation, and cover a valid signature, a tampered one, the wrong key, each policy limit, and keeping the spending key away from admin calls."
+  "text": "Here are the nineteen unit tests. They sign with an independent Rust implementation, and cover a valid signature, a tampered one, the wrong key, each policy limit, and keeping the spending key away from admin calls."
  },
  {
   "frame": "04-testnet-run.png",

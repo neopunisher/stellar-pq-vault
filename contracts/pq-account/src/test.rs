@@ -17,7 +17,10 @@ struct Keys {
 
 fn keys_new() -> Keys {
     let (pk, sk) = ml_dsa_44::try_keygen().unwrap();
-    Keys { pk: pk.into_bytes(), sk }
+    Keys {
+        pk: pk.into_bytes(),
+        sk,
+    }
 }
 
 fn sign(k: &Keys, payload: &[u8; 32]) -> [u8; SIG_LEN] {
@@ -47,33 +50,58 @@ fn setup(cap: i128, restrict: bool, open: bool) -> Setup {
     let keys = keys_new();
     let admin = keys_new();
     let friend = Address::generate(&env);
-    let allowed = if restrict { vec![&env, friend.clone()] } else { vec![&env] };
+    let allowed = if restrict {
+        vec![&env, friend.clone()]
+    } else {
+        vec![&env]
+    };
     let acct = env.register(
         PqAccount,
-        (BytesN::<1312>::from_array(&env, &keys.pk), BytesN::<1312>::from_array(&env, &admin.pk), cap, allowed, open),
+        (
+            BytesN::<1312>::from_array(&env, &keys.pk),
+            BytesN::<1312>::from_array(&env, &admin.pk),
+            cap,
+            allowed,
+            open,
+        ),
     );
     let token = Address::generate(&env);
-    Setup { env, acct, token, friend, keys, admin }
+    Setup {
+        env,
+        acct,
+        token,
+        friend,
+        keys,
+        admin,
+    }
 }
 
-fn check(s: &Setup, payload: [u8; 32], sig: [u8; SIG_LEN], ctx: Context) -> Result<(), Result<Error, soroban_sdk::InvokeError>> {
-    s.env
-        .try_invoke_contract_check_auth::<Error>(
-            &s.acct,
-            &BytesN::from_array(&s.env, &payload),
-            Sig::Spend(BytesN::<2420>::from_array(&s.env, &sig)).into_val(&s.env),
-            &vec![&s.env, ctx],
-        )
+fn check(
+    s: &Setup,
+    payload: [u8; 32],
+    sig: [u8; SIG_LEN],
+    ctx: Context,
+) -> Result<(), Result<Error, soroban_sdk::InvokeError>> {
+    s.env.try_invoke_contract_check_auth::<Error>(
+        &s.acct,
+        &BytesN::from_array(&s.env, &payload),
+        Sig::Spend(BytesN::<2420>::from_array(&s.env, &sig)).into_val(&s.env),
+        &vec![&s.env, ctx],
+    )
 }
 
-fn check_admin(s: &Setup, payload: [u8; 32], sig: [u8; SIG_LEN], ctx: Context) -> Result<(), Result<Error, soroban_sdk::InvokeError>> {
-    s.env
-        .try_invoke_contract_check_auth::<Error>(
-            &s.acct,
-            &BytesN::from_array(&s.env, &payload),
-            Sig::Admin(BytesN::<2420>::from_array(&s.env, &sig)).into_val(&s.env),
-            &vec![&s.env, ctx],
-        )
+fn check_admin(
+    s: &Setup,
+    payload: [u8; 32],
+    sig: [u8; SIG_LEN],
+    ctx: Context,
+) -> Result<(), Result<Error, soroban_sdk::InvokeError>> {
+    s.env.try_invoke_contract_check_auth::<Error>(
+        &s.acct,
+        &BytesN::from_array(&s.env, &payload),
+        Sig::Admin(BytesN::<2420>::from_array(&s.env, &sig)).into_val(&s.env),
+        &vec![&s.env, ctx],
+    )
 }
 
 #[test]
@@ -116,7 +144,10 @@ fn over_cap_rejected() {
     let s = setup(1_000, false, false);
     let p = [4u8; 32];
     let ctx = transfer_ctx(&s.env, &s.token, &s.acct, &s.friend, 1_001);
-    assert_eq!(check(&s, p, sign(&s.keys, &p), ctx), Err(Ok(Error::OverCap)));
+    assert_eq!(
+        check(&s, p, sign(&s.keys, &p), ctx),
+        Err(Ok(Error::OverCap))
+    );
 }
 
 #[test]
@@ -125,7 +156,10 @@ fn recipient_not_on_allowlist_rejected() {
     let p = [5u8; 32];
     let stranger = Address::generate(&s.env);
     let ctx = transfer_ctx(&s.env, &s.token, &s.acct, &stranger, 1);
-    assert_eq!(check(&s, p, sign(&s.keys, &p), ctx), Err(Ok(Error::RecipientNotAllowed)));
+    assert_eq!(
+        check(&s, p, sign(&s.keys, &p), ctx),
+        Err(Ok(Error::RecipientNotAllowed))
+    );
 }
 
 #[test]
@@ -185,7 +219,10 @@ fn malformed_transfer_args_rejected() {
         fn_name: symbol_short!("transfer"),
         args: vec![&s.env, 1u32.into_val(&s.env)],
     });
-    assert_eq!(check(&s, p, sign(&s.keys, &p), ctx), Err(Ok(Error::BadTransferArgs)));
+    assert_eq!(
+        check(&s, p, sign(&s.keys, &p), ctx),
+        Err(Ok(Error::BadTransferArgs))
+    );
 }
 
 #[test]
@@ -218,7 +255,10 @@ fn spending_key_cannot_change_policy_or_rotate() {
     let p = [12u8; 32];
     for f in ["set_policy", "rotate_key", "rotate_admin"] {
         let ctx = self_ctx(&s, f);
-        assert_eq!(check(&s, p, sign(&s.keys, &p), ctx), Err(Ok(Error::NotAllowedCall)));
+        assert_eq!(
+            check(&s, p, sign(&s.keys, &p), ctx),
+            Err(Ok(Error::NotAllowedCall))
+        );
     }
 }
 
@@ -256,4 +296,36 @@ fn rotate_admin_replaces_admin_key() {
     let ctx = self_ctx(&s, "set_policy");
     assert!(check_admin(&s, p, sign(&s.admin, &p), ctx.clone()).is_err());
     assert!(check_admin(&s, p, sign(&new_admin, &p), ctx).is_ok());
+}
+
+#[test]
+fn negative_amount_is_rejected() {
+    let s = setup(1_000, false, false);
+    let p = [16u8; 32];
+    let ctx = transfer_ctx(&s.env, &s.token, &s.acct, &s.friend, -1);
+    assert_eq!(
+        check(&s, p, sign(&s.keys, &p), ctx),
+        Err(Ok(Error::BadTransferArgs))
+    );
+}
+
+#[test]
+#[should_panic]
+fn constructor_rejects_identical_keys() {
+    let env = Env::default();
+    let k = keys_new();
+    let pk = BytesN::<1312>::from_array(&env, &k.pk);
+    env.register(
+        PqAccount,
+        (pk.clone(), pk, 1_000i128, Vec::<Address>::new(&env), false),
+    );
+}
+
+#[test]
+#[should_panic]
+fn rotation_to_the_other_roles_key_is_rejected() {
+    let s = setup(1_000, false, false);
+    s.env.mock_all_auths();
+    let c = PqAccountClient::new(&s.env, &s.acct);
+    c.rotate_key(&BytesN::<1312>::from_array(&s.env, &s.admin.pk));
 }
