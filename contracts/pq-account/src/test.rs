@@ -129,3 +129,65 @@ fn non_transfer_calls_denied_unless_open() {
         assert_eq!(check(&s, p, sign(&s.keys, &p), ctx).is_ok(), ok);
     }
 }
+
+#[test]
+fn transfer_exactly_at_cap_passes() {
+    let s = setup(1_000, false, false);
+    let p = [8u8; 32];
+    let ctx = transfer_ctx(&s.env, &s.token, &s.acct, &s.friend, 1_000);
+    assert!(check(&s, p, sign(&s.keys, &p), ctx).is_ok());
+}
+
+#[test]
+fn set_policy_and_rotate_key_update_state() {
+    let s = setup(1_000, false, false);
+    s.env.mock_all_auths();
+    let c = PqAccountClient::new(&s.env, &s.acct);
+    let stranger = Address::generate(&s.env);
+    c.set_policy(&5_000, &vec![&s.env, stranger.clone()], &true);
+    assert_eq!(c.policy(), (5_000, vec![&s.env, stranger], true));
+    let new_keys = keys();
+    c.rotate_key(&BytesN::<1312>::from_array(&s.env, &new_keys.pk));
+    assert_eq!(c.pubkey().to_array(), new_keys.pk);
+}
+
+#[test]
+fn old_key_stops_working_after_rotation() {
+    let s = setup(1_000, false, false);
+    s.env.mock_all_auths();
+    let c = PqAccountClient::new(&s.env, &s.acct);
+    let new_keys = keys();
+    c.rotate_key(&BytesN::<1312>::from_array(&s.env, &new_keys.pk));
+    let p = [9u8; 32];
+    let ctx = transfer_ctx(&s.env, &s.token, &s.acct, &s.friend, 1);
+    assert!(check(&s, p, sign(&s.keys, &p), ctx.clone()).is_err());
+    assert!(check(&s, p, sign(&new_keys, &p), ctx).is_ok());
+}
+
+#[test]
+fn malformed_transfer_args_rejected() {
+    let s = setup(1_000, false, false);
+    let p = [10u8; 32];
+    let ctx = Context::Contract(ContractContext {
+        contract: s.token.clone(),
+        fn_name: symbol_short!("transfer"),
+        args: vec![&s.env, 1u32.into_val(&s.env)],
+    });
+    assert_eq!(check(&s, p, sign(&s.keys, &p), ctx), Err(Ok(Error::BadTransferArgs)));
+}
+
+#[test]
+fn multiple_contexts_all_must_pass() {
+    let s = setup(1_000, true, false);
+    let p = [11u8; 32];
+    let stranger = Address::generate(&s.env);
+    let ok = transfer_ctx(&s.env, &s.token, &s.acct, &s.friend, 1);
+    let bad = transfer_ctx(&s.env, &s.token, &s.acct, &stranger, 1);
+    let r = s.env.try_invoke_contract_check_auth::<Error>(
+        &s.acct,
+        &BytesN::from_array(&s.env, &p),
+        BytesN::<2420>::from_array(&s.env, &sign(&s.keys, &p)).into_val(&s.env),
+        &vec![&s.env, ok, bad],
+    );
+    assert_eq!(r, Err(Ok(Error::RecipientNotAllowed)));
+}

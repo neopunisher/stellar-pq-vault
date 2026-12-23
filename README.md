@@ -6,14 +6,14 @@ Built for Stellar Hacks: Full Orbit (the "Quantum-safe account" prompt).
 
 ## Who it is for
 
-Treasuries, DAOs and agent operators who hold value for years and do not want their custody to depend on Ed25519 staying unbroken. The account gives them a lattice-based signer today, and the policy limits what a leaked or misused key can move.
+Treasuries, DAOs and agent operators who hold value for years and do not want their custody to depend on Ed25519 staying unbroken. The account gives them a lattice-based signer today, and the policy keeps an automated signer (for example an agent) inside set limits. It does **not** protect against a stolen owner key: that key can also rewrite the policy or rotate itself, so the policy is a guardrail for day-to-day use, not custody protection.
 
 ## What works (verified on testnet)
 
 - `contracts/pq-account`: the account contract (about 18 KB wasm). Implements `CustomAccountInterface`; `Signature = BytesN<2420>`.
 - ML-DSA-44 verification of the Soroban auth payload, empty context, pure FIPS 204 mode.
 - Policy: `cap` (max single `transfer` amount), `allowed` recipients (empty means any), `open` flag (when false, any call other than `transfer` on another contract is refused).
-- Owner-only admin through the same PQ signature: `set_policy`, `rotate_key`.
+- Owner-only admin through the same PQ signature: `set_policy`, `rotate_key` (covered by unit tests; not shown in the testnet demo).
 - 7 unit tests (valid signature, tampered signature, wrong payload, wrong key, over cap, recipient not allowed, non-transfer calls) that sign with the independent `fips204` Rust crate.
 - `demo/demo.mjs`: deploys the contract, funds it, makes a real XLM transfer authorized only by an ML-DSA signature (signed with `@noble/post-quantum`, an independent implementation), then shows three rejections.
 
@@ -60,7 +60,12 @@ No secrets or environment variables are required. Optional: `RPC_URL` (default `
 
 ## Honest limits
 
-- The policy is **stateless**: a per-transfer cap, not a daily budget. Storage writes are not available during `__check_auth`, so a rolling limit would need a pre-authorized spender contract. Not built.
+- The policy is **stateless**: a per-transfer cap, not a daily budget, and any number of capped transfers can be signed back to back. A rolling budget would need state updated on each spend; not built.
+- **The owner key can change the policy and rotate itself.** Anyone holding it can raise the cap and move everything. Protecting against key theft would need a second key, a timelock or an immutable policy; not built.
+- The cap is a raw number applied to any token's `transfer`, not scaled per token (a cap sized for 7-decimal XLM is much looser for a 2-decimal token).
+- `rotate_key` and the constructor accept any 1312 bytes, so a typo in a new key would lock the account. There is no TTL extension, so a long-idle account may need its entries restored.
+- `open = true` also allows calls such as `approve`, which sidestep the cap.
+- The testnet demo shows three rejections that all report the same generic auth error; the unit tests show which rule fires.
 - ML-DSA signatures are large (about 2.4 KB), so these transactions cost more than Ed25519 ones.
 - The **transaction fee payer is still an Ed25519 account**. Only the smart account's authorization is post-quantum.
 - The demo keeps the ML-DSA secret key in memory. No key storage or wallet integration is included.
