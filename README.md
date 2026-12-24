@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/banner.png" alt="stellar-pq-vault" width="100%"></p>
+
 # pq-vault: a quantum-safe smart account for Stellar
 
 A Soroban smart account whose **only signers are two ML-DSA-44 (FIPS 204, post-quantum) keys**, verified on-chain with the Protocol 30 "Bell" host function `ml_dsa_44_verify`: a **spending key** bound by a policy (per-transfer cap and recipient allowlist, enforced inside `__check_auth`) and a separate **admin key** that alone can change the policy or rotate keys.
